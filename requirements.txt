@@ -1,0 +1,9 @@
+# ClawOS Dependencies
+# ===================
+
+# Core
+pyyaml>=6.0
+
+# Optional - for future LLM integration
+# openai>=1.0.0
+# requests>=2.28.0

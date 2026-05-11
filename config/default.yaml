@@ -1,0 +1,96 @@
+# Q1Agent V2 配置文件
+# =====================
+
+# ── 節律引擎 (Rhythm Engine) ──
+rhythm:
+  i: 0              # XOR 位置 A
+  j: 1              # XOR 位置 B
+  b_init: 0         # 偏置初始值
+
+# ── 能量系統 (Energy System) ──
+energy:
+  alpha: 0.7
+  base_levels:
+    seed: 0.4
+    sprout: 0.8
+    bloom: 0.6
+    fruit: 0.3
+
+# ── 記憶系統 (Memory System) ──
+memory:
+  path: "./q1_memory"
+
+# ── 元認知監控 (Meta-Cognition Monitor) ──
+monitor:
+  window_size: 200
+
+# ── 學習系統 (Learning System) ──
+learning:
+  save_interval: 100
+
+# ── LLM 配置 (LLM Configuration) ──
+llm:
+  # 後端選擇: llama_cpp | openai_compatible | ollama | mock
+  provider: "openai_compatible"
+
+  # 模型主體（GGUF 檔案）
+  model_path: "C:/Users/tivol/.lmstudio/models/lmstudio-community/Qwen3.6-27B-GGUF/Qwen3.6-27B-Q4_K_M.gguf"
+
+  # 多模態視覺投影（可選）
+  mmproj_path: "C:/Users/tivol/.lmstudio/models/lmstudio-community/Qwen3.6-27B-GGUF/mmproj-Qwen3.6-27B-BF16.gguf"
+
+  # 模型顯示名稱
+  model: "Qwen3.6-27B-Q4_K_M"
+
+  # OpenAI 相容 API 設定（LM Studio）
+  base_url: "http://localhost:1234/v1"
+  api_key: "lm-studio"
+
+  # Ollama 設定
+  # base_url: "http://localhost:11434"
+  # model: "qwen2.5:14b"
+
+  # llama-cpp-python 參數
+  n_ctx: 8192           # 上下文長度
+  n_gpu_layers: -1      # GPU 層數（-1 = 全部）
+
+  max_retries: 3
+  timeout: 300
+  verbose: false
+
+# ── 安全過濾 (Safety) ──
+safety:
+  enabled: true
+
+# ── 可觀測性 (Observability) ──
+observability:
+  enabled: true
+
+# ── 提示詞 (Prompt) ──
+prompt:
+  template_dir: "config/prompts"
+  default_template: "system_prompt.jinja2"
+
+# ── Dashboard (Web UI) ──
+dashboard:
+  host: "127.0.0.1"
+  port: 8765
+
+# ── 工具系統 (Tools System) ──
+tools:
+  enabled: true
+  max_tool_iterations: 20        # 工具調用迴圈最大迭代次數（提高到20，避免自救死鎖）
+  command_timeout: 30            # shell 命令超時（秒）
+  max_output_length: 10000       # 工具輸出最大長度
+  auto_approve_categories:       # 自動審批的類別（不需要用戶確認）
+    - utility
+    - self
+    - memory
+    - web
+
+# ── 自主心跳 (Autonomous Heartbeat) ──
+heartbeat:
+  enabled: true                  # 是否啟用背景心跳
+  interval_seconds: 300          # 心跳間隔（秒），默認 5 分鐘
+  introspect_on_idle: true       # 空閒時是否自動內省
+  max_introspection_turns: 3     # 每次內省最大對話輪數

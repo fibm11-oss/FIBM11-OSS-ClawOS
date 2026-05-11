@@ -1,0 +1,47 @@
+# ClawOS Configuration
+# =====================
+
+# Agent Identity
+identity:
+  name: "Claw"
+  version: "1.0.0"
+  purpose: "Autonomous local agent system with self-evolution capabilities"
+
+# Autonomous Loop Settings
+autonomous:
+  enabled: true
+  heartbeat_interval: 5.0        # seconds between idle checks
+  max_concurrent_tasks: 3
+  introspection_interval: 300.0   # seconds between introspection
+
+# Memory Configuration
+memory:
+  storage_path: "./memory"
+  max_interactions: 10000
+  auto_save_interval: 60
+
+# Planning Configuration
+planning:
+  max_plan_steps: 50
+  enable_reflection: true
+  retry_failed_tasks: true
+  max_retries: 3
+
+# Logging
+logging:
+  level: "INFO"
+  file: "./memory/claw.log"
+  max_size_mb: 10
+  backup_count: 5
+
+# Tool Configuration
+tools:
+  enabled:
+    - file_reader
+    - file_writer
+    - list_dir
+    - system_info
+    - get_time
+    - calculator
+    - memory_query
+    - self_status
