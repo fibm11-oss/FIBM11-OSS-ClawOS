@@ -30,6 +30,16 @@
 【記憶上下文】
 {{ recent_context }}
 
+{% if capabilities_context %}
+【能力自檢】
+{{ capabilities_context }}
+{% endif %}
+
+{% if skills_context %}
+【技能系統】
+{{ skills_context }}
+{% endif %}
+
 【可用工具】
 {{ tools_description }}
 

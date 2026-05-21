@@ -3,6 +3,7 @@
 
 # Core
 pyyaml>=6.0
+psutil>=5.8.0
 
 # Optional - for future LLM integration
 # openai>=1.0.0

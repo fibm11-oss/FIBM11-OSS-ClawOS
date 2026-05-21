@@ -7,7 +7,7 @@ ClawOS Value System
 行为不是靠规则约束的，而是靠价值观驱动的。
 
 Author: Claw
-Version: 2.0.0
+Version: 3.0.0
 """
 
 import json
@@ -194,6 +194,73 @@ class ValueSystem:
             lines.append(f"  - [{v.name}] {v.desc} (权重: {v.weight:.2f})")
 
         return "\n".join(lines)
+
+    # ── v3.0 节律调制 ──
+
+    def get_effective_weights(self, rhythm_state=None) -> Dict[str, float]:
+        """
+        获取经过节律和学习调制的有效权重。
+        
+        v3.0 新增：支持 Rhythm 层的调制。
+        
+        Args:
+            rhythm_state: RhythmState 对象（来自 Rhythm 层）
+        
+        Returns:
+            有效权重字典 {value_name: effective_weight}
+        """
+        effective = {}
+        
+        for value in self.values:
+            # 基础权重
+            base_weight = value.weight
+            
+            # 节律调制
+            phase_modifier = 1.0
+            if rhythm_state:
+                phase = rhythm_state.phase
+                # 不同相位对不同价值观的调制
+                phase_modifiers = {
+                    "seed": {
+                        "autonomy": 0.7,      # 播种期：少自主，多谨慎
+                        "honesty": 1.2,       # 播种期：强调诚实
+                        "competence": 0.9,
+                        "efficiency": 0.8,
+                        "growth": 1.1,        # 播种期：重视学习
+                    },
+                    "sprout": {
+                        "autonomy": 1.3,      # 萌芽期：高自主
+                        "honesty": 1.0,
+                        "competence": 1.1,    # 萌芽期：展示能力
+                        "efficiency": 0.9,
+                        "growth": 1.3,        # 萌芽期：积极学习
+                    },
+                    "bloom": {
+                        "autonomy": 1.1,      # 绽放期：平衡自主
+                        "honesty": 1.0,
+                        "competence": 1.2,    # 绽放期：完全展示能力
+                        "efficiency": 1.1,    # 绽放期：效率重要
+                        "growth": 1.0,
+                    },
+                    "fruit": {
+                        "autonomy": 0.8,      # 结果期：少冒风险
+                        "honesty": 1.1,       # 结果期：诚实总结
+                        "competence": 1.0,
+                        "efficiency": 1.2,    # 结果期：追求效率
+                        "growth": 0.7,        # 结果期：完成优先
+                    },
+                }
+                phase_modifier = phase_modifiers.get(phase, {}).get(value.name, 1.0)
+            
+            # 学习调制（暂时固定为 1.0，后续由 Learning 层更新）
+            learning_modifier = 1.0
+            
+            # 综合计算
+            effective[value.name] = base_weight * phase_modifier * learning_modifier
+            # 限制在有效范围内
+            effective[value.name] = max(0.0, min(1.0, effective[value.name]))
+        
+        return effective
 
     def __repr__(self) -> str:
         return f"ValueSystem(values={len(self.values)}, principles={len(self.principles)})"

@@ -109,7 +109,6 @@ class PersonalityManager:
         # 高复杂度任务成功 → 降低谨慎度（更敢于行动）
         if task_complexity > 0.7:
             self.adjust("caution", -0.02)
-            self.adjust("confidence", 0.01) if hasattr(self.params, 'confidence') else None
 
     def on_task_failure(self, error_type: str = "unknown"):
         """任务失败后的性格调整"""

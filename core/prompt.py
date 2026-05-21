@@ -130,6 +130,16 @@ class PromptBuilder:
             parts.append("【記憶上下文】")
             parts.append(context["recent_context"])
             parts.append("")
+
+        if context.get("capabilities_context"):
+            parts.append("【能力自檢】")
+            parts.append(context["capabilities_context"])
+            parts.append("")
+
+        if context.get("skills_context"):
+            parts.append("【技能系統】")
+            parts.append(context["skills_context"])
+            parts.append("")
             
         # 可用工具清單
         if context.get("tools_description"):

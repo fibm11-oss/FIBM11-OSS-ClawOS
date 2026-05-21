@@ -1,17 +1,18 @@
 """
-ClawOS Task Planner v2.0
+ClawOS Task Planner v3.0
 ==========================
 
 升級版規劃器：支持真正的 DAG、優先度管理、與模板化任務分解。
 
-核心改進：
+v3.0 改進：
+- 節律感知規劃（根據相位調整規劃策略）
 - TaskDAG: 有向無環圖管理，支持複雜依賴
 - PriorityScheduler: 智能優先度排程
 - TaskTemplate: 模板化的任務分解
 - 動態波次生成: 基於優先度而非線性依賴
 
 Author: Claw
-Version: 2.0.0
+Version: 3.0.0
 """
 
 import time
@@ -295,10 +296,23 @@ class TaskPlanner:
         self.scheduler = PriorityScheduler()
 
     def create_plan(self, goal: str, context: Optional[Dict] = None) -> ExecutionPlan:
-        """創建執行計劃"""
+        """
+        創建執行計劃。
+        
+        v3.0 新增：支持節律感知規劃。
+        如果 context 中包含 rhythm_state，則根據相位調整規劃策略。
+        """
         plan_id = f"plan_{int(time.time())}"
         plan = ExecutionPlan(id=plan_id, goal=goal)
         plan.dag = TaskDAG()
+
+        # 提取節律狀態（v3.0 新增）
+        rhythm_state = context.pop("rhythm_state", None) if context else None
+        
+        # 根據相位調整規劃策略（v3.0 新增）
+        if rhythm_state:
+            plan = self._apply_rhythm_strategy(plan, rhythm_state)
+            logger.info(f"[Planner] 節律感知規劃: 相位={rhythm_state.phase}, 能量={rhythm_state.energy:.2f}")
 
         # 1. 尋找匹配的模板
         template = self.template_library.find_matching(goal)
@@ -336,6 +350,59 @@ class TaskPlanner:
             f"[Planner] 計劃創建: {goal} "
             f"({len(plan.tasks)} 個任務, {len(plan.waves)} 個波次)"
         )
+        return plan
+
+    def _apply_rhythm_strategy(self, plan: ExecutionPlan, rhythm_state) -> ExecutionPlan:
+        """
+        根據節律狀態應用規劃策略。
+        
+        v3.0 新增：根據相位調整規劃方式。
+        """
+        phase = rhythm_state.phase
+        
+        if phase == "seed":
+            # 播種期：增加規劃深度，不急於執行
+            plan.strategy = {
+                "max_parallelism": 1,
+                "exploration_budget": 0.2,
+                "depth_focus": "deep",
+                "branching_factor": 2,
+            }
+            logger.debug("[Planner] 播種期策略: 深入分析，低並行")
+            
+        elif phase == "sprout":
+            # 萌芽期：高並行探索
+            plan.strategy = {
+                "max_parallelism": 4,
+                "exploration_budget": 0.8,
+                "depth_focus": "broad",
+                "branching_factor": 6,
+            }
+            logger.debug("[Planner] 萌芽期策略: 廣泛探索，高並行")
+            
+        elif phase == "bloom":
+            # 綽放期：開始執行
+            plan.strategy = {
+                "max_parallelism": 2,
+                "exploration_budget": 0.5,
+                "depth_focus": "balanced",
+                "branching_factor": 3,
+            }
+            logger.debug("[Planner] 綽放期策略: 平衡執行，中等並行")
+            
+        elif phase == "fruit":
+            # 結果期：收斂和完成
+            plan.strategy = {
+                "max_parallelism": 1,
+                "exploration_budget": 0.1,
+                "depth_focus": "narrow",
+                "branching_factor": 1,
+            }
+            logger.debug("[Planner] 結果期策略: 聚焦完成，無並行")
+        
+        else:
+            plan.strategy = {"max_parallelism": 2, "exploration_budget": 0.5}
+        
         return plan
 
     def _decompose_from_template(self, goal: str, template: TaskTemplate, context: Dict) -> List[TaskNode]:

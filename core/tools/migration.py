@@ -16,7 +16,7 @@ import logging
 logger = logging.getLogger("claw.tools.migration")
 
 
-def create_unified_tool_registry() -> UnifiedToolRegistry:
+def create_unified_tool_registry(agent=None) -> UnifiedToolRegistry:
     """
     創建統一工具註冊表，將所有工具遷移到新框架。
     """
@@ -67,11 +67,21 @@ def create_unified_tool_registry() -> UnifiedToolRegistry:
         required_params=["path"],
         category="file",
     )
+
+    registry.register(
+        name="ensure_dir",
+        func=_tool_ensure_dir,
+        description="確保目標文件的父目錄存在",
+        zone=PermissionZone.A,
+        risk_level="safe",
+        required_params=["path"],
+        category="file",
+    )
     
     # 記憶系統
     registry.register(
         name="memory_query",
-        func=_tool_memory_query,
+        func=lambda params: _tool_memory_query(params, agent),
         description="查詢記憶系統",
         zone=PermissionZone.A,
         risk_level="safe",
@@ -81,7 +91,7 @@ def create_unified_tool_registry() -> UnifiedToolRegistry:
     
     registry.register(
         name="self_status",
-        func=_tool_self_status,
+        func=lambda params: _tool_self_status(params, agent),
         description="查詢自身狀態",
         zone=PermissionZone.A,
         risk_level="safe",
@@ -160,46 +170,72 @@ def create_unified_tool_registry() -> UnifiedToolRegistry:
 def _tool_shell(params):
     """Shell 命令執行"""
     from core.tools import tool_shell as original_tool_shell
-    return original_tool_shell(params["command"], params.get("timeout", 30))
+    return _text_tool_result(original_tool_shell(params["command"], params.get("timeout", 30)))
 
 
 def _tool_file_reader(params):
     """讀取文件"""
     from core.tools import tool_file_reader as original
-    return original(params["path"], params.get("offset", 0), params.get("limit", 500))
+    return _text_tool_result(original(params["path"], params.get("offset", 0), params.get("limit", 500)))
 
 
 def _tool_file_writer(params):
     """寫入文件"""
     from core.tools import tool_file_writer as original
-    return original(params["path"], params["content"], params.get("append", False))
+    return _text_tool_result(original(params["path"], params["content"], params.get("append", False)))
 
 
 def _tool_list_dir(params):
     """列出目錄"""
     from core.tools import tool_list_dir as original
-    return original(params["path"])
+    return _text_tool_result(original(params["path"]))
 
 
-def _tool_memory_query(params):
+def _tool_ensure_dir(params):
+    """確保目標文件的父目錄存在"""
+    from pathlib import Path
+    try:
+        path = Path(params["path"])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return {"success": True, "result": f"[OK] ensured directory: {path.parent}"}
+    except Exception as e:
+        return {"success": False, "error": f"[Error] {type(e).__name__}: {e}"}
+
+
+def _tool_memory_query(params, agent=None):
     """查詢記憶"""
-    # 存根：需要傳入 agent 實例
-    return "[Memory] 功能尚未完全集成"
+    if agent is None or not hasattr(agent, "memory"):
+        return {"success": False, "error": "memory_query 需要 agent.memory 注入"}
+
+    query = params.get("query") or params.get("keyword")
+    if query:
+        results = agent.memory.recall(query, limit=params.get("limit", 5))
+        return {
+            "success": True,
+            "result": [item.__dict__ for item in results],
+        }
+    return {"success": True, "result": agent.memory.status()}
 
 
-def _tool_self_status(params):
+def _tool_self_status(params, agent=None):
     """自身狀態"""
-    # 存根：需要傳入 agent 實例
-    return "[Status] 功能尚未完全集成"
+    if agent is None or not hasattr(agent, "identity"):
+        return {"success": False, "error": "self_status 需要 agent 注入"}
+
+    return {
+        "success": True,
+        "result": {
+            "identity": agent.identity.get_summary(),
+            "queued_tasks": len(getattr(agent, "_task_queue", [])),
+            "tools": len(agent.tools.list_available()) if hasattr(agent, "tools") else 0,
+        },
+    }
 
 
 def _tool_calculator(params):
     """計算"""
-    try:
-        result = eval(params["expression"])
-        return f"{params['expression']} = {result}"
-    except Exception as e:
-        return f"[Error] {e}"
+    from core.tools import tool_calculator as original
+    return _text_tool_result(original(params["expression"]))
 
 
 def _tool_get_time(params):
@@ -221,14 +257,14 @@ def _tool_system_info(params):
 
 def _tool_web_search(params):
     """網路搜索"""
-    # 存根：實際實現需要 web 搜尋 API
-    return f"[Search] 搜尋結果: {params['query']}"
+    from core.tools import tool_web_search as original
+    return _text_tool_result(original(params["query"], params.get("max_results", 8)))
 
 
 def _tool_web_fetch(params):
     """抓取網頁"""
-    # 存根：實際實現需要 HTTP 客戶端
-    return f"[Fetch] 已抓取: {params['url']}"
+    from core.tools import tool_web_fetch as original
+    return _text_tool_result(original(params["url"], params.get("max_length", 15000)))
 
 
 def _tool_delete_file(params):
@@ -242,13 +278,28 @@ def _tool_delete_file(params):
     dangerous_paths = ["C:\\Windows", "C:\\Program Files", "/etc", "/usr", "/bin", "/sbin"]
     for dangerous in dangerous_paths:
         if str(file_path).startswith(dangerous):
-            return f"[Safety] 無法刪除系統目錄: {file_path}"
+            return {"success": False, "error": f"[Safety] 無法刪除系統目錄: {file_path}"}
     
     try:
         os.remove(file_path)
-        return f"[Success] 已刪除: {file_path}"
+        return {"success": True, "result": f"[Success] 已刪除: {file_path}"}
     except Exception as e:
-        return f"[Error] {e}"
+        return {"success": False, "error": f"[Error] {e}"}
+
+
+def _text_tool_result(text):
+    """Convert legacy text tools into structured success/failure results."""
+    error_prefixes = (
+        "[Error]",
+        "[Safety Block]",
+        "[Permission Error]",
+        "[Timeout]",
+        "[Read Error]",
+        "[Write Error]",
+    )
+    if isinstance(text, str) and text.startswith(error_prefixes):
+        return {"success": False, "error": text}
+    return {"success": True, "result": text}
 
 
 if __name__ == "__main__":

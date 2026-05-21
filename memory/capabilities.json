@@ -1,0 +1,163 @@
+{
+  "generated_at": 1779373663.3377914,
+  "records": [
+    {
+      "name": "shell_exec",
+      "kind": "tool",
+      "status": "available_with_authorization",
+      "description": "執行系統命令（受限於安全檢查）",
+      "risk": "critical",
+      "zone": "restricted",
+      "evidence": "Zone C terminal capability; requires explicit authorization.",
+      "last_checked": null
+    },
+    {
+      "name": "file_reader",
+      "kind": "tool",
+      "status": "declared",
+      "description": "讀取文件內容",
+      "risk": "safe",
+      "zone": "autonomous",
+      "evidence": "registered handler",
+      "last_checked": null
+    },
+    {
+      "name": "file_writer",
+      "kind": "tool",
+      "status": "declared",
+      "description": "寫入文件",
+      "risk": "low",
+      "zone": "autonomous",
+      "evidence": "registered handler",
+      "last_checked": null
+    },
+    {
+      "name": "list_dir",
+      "kind": "tool",
+      "status": "verified",
+      "description": "列出目錄內容",
+      "risk": "safe",
+      "zone": "autonomous",
+      "evidence": "safe probe succeeded in 0.002s",
+      "last_checked": 1779373663.337717
+    },
+    {
+      "name": "ensure_dir",
+      "kind": "tool",
+      "status": "declared",
+      "description": "確保目標文件的父目錄存在",
+      "risk": "safe",
+      "zone": "autonomous",
+      "evidence": "registered handler",
+      "last_checked": null
+    },
+    {
+      "name": "memory_query",
+      "kind": "tool",
+      "status": "declared",
+      "description": "查詢記憶系統",
+      "risk": "safe",
+      "zone": "autonomous",
+      "evidence": "registered handler",
+      "last_checked": null
+    },
+    {
+      "name": "self_status",
+      "kind": "tool",
+      "status": "declared",
+      "description": "查詢自身狀態",
+      "risk": "safe",
+      "zone": "autonomous",
+      "evidence": "registered handler",
+      "last_checked": null
+    },
+    {
+      "name": "calculator",
+      "kind": "tool",
+      "status": "verified",
+      "description": "數學計算",
+      "risk": "safe",
+      "zone": "autonomous",
+      "evidence": "safe probe succeeded in 0.000s",
+      "last_checked": 1779373663.238241
+    },
+    {
+      "name": "get_time",
+      "kind": "tool",
+      "status": "verified",
+      "description": "獲取當前時間",
+      "risk": "safe",
+      "zone": "autonomous",
+      "evidence": "safe probe succeeded in 0.000s",
+      "last_checked": 1779373663.2380679
+    },
+    {
+      "name": "system_info",
+      "kind": "tool",
+      "status": "verified",
+      "description": "獲取系統信息",
+      "risk": "safe",
+      "zone": "autonomous",
+      "evidence": "safe probe succeeded in 0.098s",
+      "last_checked": 1779373663.33616
+    },
+    {
+      "name": "web_search",
+      "kind": "tool",
+      "status": "available_unprobed",
+      "description": "網路搜索",
+      "risk": "medium",
+      "zone": "confirmation",
+      "evidence": "Network capability registered; not probed during safe startup.",
+      "last_checked": null
+    },
+    {
+      "name": "web_fetch",
+      "kind": "tool",
+      "status": "available_unprobed",
+      "description": "抓取網頁內容",
+      "risk": "medium",
+      "zone": "confirmation",
+      "evidence": "Network capability registered; not probed during safe startup.",
+      "last_checked": null
+    },
+    {
+      "name": "delete_file",
+      "kind": "tool",
+      "status": "declared",
+      "description": "刪除檔案",
+      "risk": "critical",
+      "zone": "restricted",
+      "evidence": "registered handler",
+      "last_checked": null
+    },
+    {
+      "name": "skill_registry",
+      "kind": "skill_system",
+      "status": "verified",
+      "description": "Discovers local SKILL.md procedures.",
+      "risk": "safe",
+      "zone": "autonomous",
+      "evidence": "1 skill(s) discovered",
+      "last_checked": null
+    },
+    {
+      "name": "tool-use-bootstrap",
+      "kind": "skill",
+      "status": "available",
+      "description": "Use this skill when ClawOS is uncertain whether it can use tools, terminal commands, web search, or local skills.",
+      "risk": "safe",
+      "zone": "autonomous",
+      "evidence": "memory\\skills\\tool-use-bootstrap\\SKILL.md",
+      "last_checked": null
+    }
+  ],
+  "guidance": [
+    "You are not only a language model inside ClawOS; you have an explicit capability registry.",
+    "Before saying a capability is impossible, inspect this report and the tool registry.",
+    "Never claim a tool was used unless an execution result exists.",
+    "Use web_search/web_fetch for current or external facts; do not rely on memory alone.",
+    "Terminal execution exists as shell_exec but is restricted and requires authorization.",
+    "Use discovered skills as durable procedures before improvising."
+  ]
+}

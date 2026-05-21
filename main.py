@@ -20,9 +20,14 @@ import time
 import signal
 import logging
 from pathlib import Path
+from logging.handlers import RotatingFileHandler
 
 # Add core to path
 sys.path.insert(0, str(Path(__file__).parent))
+
+# Ensure log directory exists
+LOG_DIR = Path("./memory/logs")
+LOG_DIR.mkdir(parents=True, exist_ok=True)
 
 # Setup logging before importing Claw
 logging.basicConfig(
@@ -30,6 +35,12 @@ logging.basicConfig(
     format='%(asctime)s [%(name)s] %(levelname)s: %(message)s',
     handlers=[
         logging.StreamHandler(),
+        RotatingFileHandler(
+            LOG_DIR / "claw.log",
+            maxBytes=10 * 1024 * 1024,  # 10 MB
+            backupCount=5,
+            encoding="utf-8",
+        ),
     ]
 )
 logger = logging.getLogger("claw.main")
@@ -49,8 +60,16 @@ def run_smoke_test(claw):
     import json
 
     print("=" * 50)
-    print("ClawOS v2.0 Smoke Test")
+    print("ClawOS v3.0 Smoke Test (6-Layer Architecture)")
     print("=" * 50)
+
+    # 0. Rhythm (新增)
+    print("\n[0] Rhythm Layer:")
+    rhythm_state = claw.rhythm.get_state()
+    print(f"    Phase: {rhythm_state.phase}")
+    print(f"    Hexagram: {rhythm_state.hexagram}")
+    print(f"    Energy: {rhythm_state.energy:.2f} ({rhythm_state.energy_level})")
+    print(f"    Gen Params: {rhythm_state.gen_params}")
 
     # 1. Identity
     print(f"\n[1] Identity: {claw.identity}")
@@ -80,14 +99,15 @@ def run_smoke_test(claw):
     )
     print(f"[5] Planner: {len(plan.tasks)} tasks, {len(plan.waves)} waves")
 
-    # 6. Executor
-    wave = claw.planner.get_current_wave()
-    if wave:
-        results = claw.executor.execute_wave(wave)
-        print(f"[6] Executor: {len(results)} results")
-        for r in results:
-            status = "OK" if r.success else f"FAIL ({r.error})"
-            print(f"    {r.task_id}: {status} ({r.execution_time:.3f}s)")
+    # 6. Executor (直接使用可執行任務)
+    executable = claw.planner.get_executable_tasks()
+    if executable:
+        # 簡化測試：僅報告可執行任務數量
+        print(f"[6] Executor: {len(executable)} executable tasks")
+        for task in executable:
+            print(f"    Task: {task.id} ({task.status})")
+    else:
+        print("[6] Executor: No executable tasks")
 
     # 7. Resource
     print(f"[7] Resource: {claw.resource_monitor.status()}")

@@ -5,12 +5,15 @@ ClawOS Forgetting Protocol
 主动遗忘协议 —— 遗忘是特性，不是缺陷。
 
 Author: Claw
-Version: 2.0.0
+Version: 2.1.0
 """
 
+import json
 import time
 import logging
-from typing import Optional, Dict, Any
+from pathlib import Path
+from datetime import datetime, timedelta
+from typing import Optional, Dict, Any, List
 
 logger = logging.getLogger("claw.memory.forgetting")
 
@@ -72,17 +75,114 @@ class ForgettingProtocol:
 
     def expire_old_l1(self, max_age_days: int = 7,
                       min_importance: float = 0.5) -> int:
-        """清理 L1 中过期且低重要性的记录"""
+        """
+        清理 L1 中过期且低重要性的记录。
+
+        扫描所有 JSONL 文件：
+        - 超过 max_age_days 天的文件：逐条检查
+        - importance < min_importance: 删除（遗忘）
+        - importance >= min_importance: 提炼到 L2 后删除
+        - 空文件：删除
+
+        Args:
+            max_age_days: 最大保留天数
+            min_importance: 重要性阈值，低于此值的记录被遗忘
+
+        Returns:
+            int: 被清理的记录数
+        """
         now = time.time()
-        max_age_seconds = max_age_days * 86400
-        expired = 0
+        cutoff_time = now - (max_age_days * 86400)
+        cutoff_date = datetime.fromtimestamp(cutoff_time).strftime("%Y-%m-%d")
+        today = datetime.now().strftime("%Y-%m-%d")
 
-        # 注意：当前 L1 只缓存当天记录
-        # 真正的过期清理需要检查历史文件
-        # 这里简化为只处理缓存中的旧记录
-        # TODO: 实现跨日文件清理
+        expired_records = 0
+        promoted_count = 0
 
-        return expired
+        # 扫描 episodes 目录下的所有 JSONL 文件
+        storage_path = getattr(self.l1, 'storage_path', None)
+        if not storage_path:
+            logger.warning("[Forget] L1 storage_path not found, skipping expire")
+            return 0
+
+        jsonl_files = sorted(storage_path.glob("*.jsonl"))
+
+        for file_path in jsonl_files:
+            # 从文件名提取日期
+            file_date = file_path.stem  # e.g., "2026-05-20"
+
+            # 跳过今天的文件
+            if file_date >= today:
+                continue
+
+            # 只处理超过 max_age_days 的文件
+            if file_date > cutoff_date:
+                continue
+
+            logger.info(f"[Forget] Processing expired file: {file_path.name}")
+
+            try:
+                records = []
+                with open(file_path, 'r', encoding='utf-8') as f:
+                    for line in f:
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            records.append(json.loads(line))
+                        except json.JSONDecodeError:
+                            continue
+
+                if not records:
+                    # 空文件，直接删除
+                    file_path.unlink()
+                    logger.info(f"[Forget] Deleted empty file: {file_path.name}")
+                    continue
+
+                # 分类处理每条记录
+                kept_records = []
+                for record_data in records:
+                    importance = record_data.get("importance", 0.5)
+
+                    if importance >= min_importance:
+                        # 高重要性 → 提炼到 L2
+                        content = record_data.get("content", "")
+                        title = f"{record_data.get('event_type', 'note')}_{record_data.get('id', 'unknown')}"
+
+                        # 检查 L2 是否已有类似内容
+                        existing = self.l2.search(content[:50], limit=1)
+                        if not existing:
+                            self.l2.store(
+                                title=title,
+                                content=content,
+                                tags=record_data.get("tags", []) + ["promoted_from_l1"],
+                            )
+                            promoted_count += 1
+
+                        # 高重要性记录也保留在 L1（标记以便追踪）
+                        kept_records.append(record_data)
+                    else:
+                        # 低重要性 → 遗忘
+                        expired_records += 1
+
+                if kept_records:
+                    # 重写文件，只保留高重要性记录
+                    with open(file_path, 'w', encoding='utf-8') as f:
+                        for record_data in kept_records:
+                            f.write(json.dumps(record_data, ensure_ascii=False) + '\n')
+                else:
+                    # 全部清理，删除文件
+                    file_path.unlink()
+                    logger.info(f"[Forget] Deleted fully cleaned file: {file_path.name}")
+
+            except (IOError, OSError) as e:
+                logger.error(f"[Forget] Error processing {file_path.name}: {e}")
+
+        logger.info(
+            f"[Forget] L1 expire complete: "
+            f"{expired_records} forgotten, {promoted_count} promoted to L2"
+        )
+        return expired_records
 
     def expire_orphan_l2(self, max_age_days: int = 30,
                          min_access_count: int = 0) -> int:
@@ -98,16 +198,84 @@ class ForgettingProtocol:
 
         return deleted
 
-    def consolidate_l3(self, max_items: int = 100) -> bool:
-        """精简 L3 核心记忆"""
+    def consolidate_l3(self, max_sections: int = 50) -> bool:
+        """
+        精简 L3 核心记忆。
+
+        保持核心记忆在合理大小：
+        - 解析 ## 章节
+        - 按内容长度排序（更长的章节通常更重要）
+        - 保留前 max_sections 个最丰富的章节
+        - 保留文件头部（在第一个 ## 之前的内容）
+
+        Args:
+            max_sections: 最大保留章节数
+
+        Returns:
+            bool: True if consolidation was performed
+        """
         content = self.l3.read()
         if not content:
             return False
 
         lines = content.split("\n")
-        if len(lines) <= max_items * 5:  # 粗略估算
+
+        # 快速估算：如果总行数在合理范围内，跳过
+        if len(lines) <= max_sections * 10:
             return False
 
-        # TODO: 实现智能精简（提取最关键的章节）
-        logger.info("[Forget] L3 需要精简（当前过大）")
-        return False
+        # 解析为章节
+        header_lines = content.split("## ")
+        if len(header_lines) <= max_sections + 1:
+            return False
+
+        logger.info(f"[Forget] L3 需要精简: {len(header_lines)} 章节 → 目标 {max_sections}")
+
+        # 第一个元素是文件头部（在第一个 ## 之前），必须保留
+        preamble = header_lines[0].rstrip()
+
+        # 收集所有章节
+        sections: List[Dict[str, Any]] = []
+        for i, section_text in enumerate(header_lines[1:], 1):
+            section_title = section_text.split("\n")[0].strip()
+            section_content = "\n".join(section_text.split("\n"))
+            section_length = len(section_content)
+            sections.append({
+                "index": i,
+                "title": section_title,
+                "content": section_content,
+                "length": section_length,
+            })
+
+        # 按内容长度排序（更长的章节更可能包含重要信息）
+        sections.sort(key=lambda s: s["length"], reverse=True)
+
+        # 保留前 max_sections 个最丰富的章节
+        kept_sections = sections[:max_sections]
+
+        # 按原始顺序重新排列
+        kept_sections.sort(key=lambda s: s["index"])
+
+        # 重新组装
+        new_content = preamble + "\n\n"
+        for section in kept_sections:
+            new_content += "## " + section["content"] + "\n"
+
+        # 写入精简后的记忆
+        self.l3.update(new_content.strip())
+        logger.info(
+            f"[Forget] L3 精简完成: "
+            f"{len(sections)} → {len(kept_sections)} 章节 "
+            f"({len(new_content)} chars)"
+        )
+        return True
+
+    def status(self) -> Dict[str, Any]:
+        """遗忘协议状态"""
+        return {
+            "l1_storage": str(getattr(self.l1, 'storage_path', 'N/A')),
+            "l2_file_count": len(self.l2.list_all()) if hasattr(self.l2, 'list_all') else 0,
+            "l3_size": (
+                len(self.l3.read()) if hasattr(self.l3, 'read') else 0
+            ),
+        }

@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "mode": "observe_reflect_record",
+  "principles": [
+    "Never pretend unfinished work succeeded.",
+    "Persist lessons before changing strategy.",
+    "Prefer reversible changes unless Ouyang explicitly approves risk."
+  ],
+  "last_event": {
+    "timestamp": 1779320920.366596,
+    "source": "reflector+metacognition",
+    "trigger": "task:Create a self evolution test file",
+    "observation": "Task 'Create a self evolution test file' finished with accuracy=1.00, efficiency=1.00, lessons=3.",
+    "action": "Persist observation and monitor for repeated warning signals.",
+    "confidence": 0.95,
+    "metrics": {
+      "plan_id": "plan_1779320920",
+      "accuracy": 1.0,
+      "efficiency": 1.0,
+      "decision_quality": 0.5,
+      "learning_velocity": 0.0
+    },
+    "followups": [
+      "数据不足，需要更多决策记录"
+    ]
+  },
+  "open_followups": [
+    "数据不足，需要更多决策记录"
+  ],
+  "metrics": {
+    "events_recorded": 3,
+    "last_accuracy": 1.0,
+    "last_efficiency": 1.0
+  }
+}

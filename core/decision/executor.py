@@ -10,6 +10,7 @@ Author: Claw
 Version: 2.0.0
 """
 
+import ast
 import time
 import logging
 import concurrent.futures
@@ -39,7 +40,7 @@ class ActionExecutor:
     """
 
     def __init__(self, tool_registry=None):
-        self.tools = tool_registry  # ToolRegistry (后续注入)
+        self.tools = tool_registry  # UnifiedToolRegistry (后续注入)
         self._action_handlers = {
             "file_writer": self._action_file_writer,
             "file_reader": self._action_file_reader,
@@ -50,13 +51,13 @@ class ActionExecutor:
             "calculator": self._action_calculator,
             "memory_query": self._action_memory_query,
             "self_status": self._action_self_status,
-            "web_search": self._action_placeholder,
-            "web_fetch": self._action_placeholder,
-            "analyze": self._action_placeholder,
-            "design": self._action_placeholder,
+            "web_search": self._action_not_implemented,
+            "web_fetch": self._action_not_implemented,
+            "analyze": self._action_not_implemented,
+            "design": self._action_not_implemented,
             "verify": self._action_verify,
-            "run_script": self._action_placeholder,
-            "execute": self._action_placeholder,
+            "run_script": self._action_not_implemented,
+            "execute": self._action_not_implemented,
         }
 
     def execute_wave(self, tasks: List[TaskNode]) -> List[ExecutionResult]:
@@ -95,6 +96,10 @@ class ActionExecutor:
         logger.info(f"[Executor] 执行: {task.id} - {task.description}")
 
         try:
+            tool_result = self._execute_registered_tool(task)
+            if tool_result is not None:
+                return tool_result
+
             handler = self._action_handlers.get(task.action)
             if handler:
                 result = handler(task.parameters)
@@ -112,28 +117,37 @@ class ActionExecutor:
                         success=False, task_id=task.id,
                         error=result.get("error"), execution_time=exec_time
                     )
-            else:
-                # 尝试通过工具注册表执行
-                if self.tools:
-                    tool_result = self.tools.execute(task.action, task.parameters)
-                    return ExecutionResult(
-                        success=tool_result.success,
-                        task_id=task.id,
-                        result=tool_result.result,
-                        error=tool_result.error,
-                        execution_time=time.time() - start,
-                    )
-
-                return ExecutionResult(
-                    success=False, task_id=task.id,
-                    error=f"未知动作: {task.action}"
-                )
+            return ExecutionResult(
+                success=False, task_id=task.id,
+                error=f"未知动作: {task.action}"
+            )
 
         except Exception as e:
             return ExecutionResult(
                 success=False, task_id=task.id,
                 error=str(e), execution_time=time.time() - start
             )
+
+    def _execute_registered_tool(self, task: TaskNode) -> Optional[ExecutionResult]:
+        """Execute through the unified registry when the action is registered."""
+        if not self.tools or not hasattr(self.tools, "get_tool_spec"):
+            return None
+
+        if not self.tools.get_tool_spec(task.action):
+            return None
+
+        start = time.time()
+        tool_result = self.tools.execute(task.action, task.parameters)
+        error = tool_result.error
+        if getattr(tool_result, "auth_required", False) and getattr(tool_result, "auth_reason", None):
+            error = f"{error} ({tool_result.auth_reason})"
+        return ExecutionResult(
+            success=tool_result.success,
+            task_id=task.id,
+            result=tool_result.result,
+            error=error,
+            execution_time=time.time() - start,
+        )
 
     # ── 基础动作实现 ──
 
@@ -198,12 +212,63 @@ class ActionExecutor:
         return {"success": True, "result": {"iso": time.strftime("%Y-%m-%dT%H:%M:%S")}}
 
     def _action_calculator(self, params: Dict) -> Dict:
-        expr = params.get("expression", "")
+        """Safe math expression evaluator — no eval(), no code execution."""
+        import operator
+        expr = params.get("expression", "").strip()
+        if not expr:
+            return {"success": False, "error": "缺少表达式"}
+
+        # Safe math environment: only basic operators and functions
+        safe_env = {
+            "abs": abs, "round": round, "max": max, "min": min,
+            "sum": sum, "pow": pow, "int": int, "float": float,
+            "len": len,
+            "pi": 3.141592653589793,
+        }
+        safe_ops = {
+            ast.Add: operator.add, ast.Sub: operator.sub,
+            ast.Mult: operator.mul, ast.Div: operator.truediv,
+            ast.Pow: operator.pow, ast.USub: operator.neg,
+        }
+
         try:
-            result = eval(expr, {"__builtins__": {}}, {"abs": abs, "round": round, "max": max, "min": min, "sum": sum, "pow": pow})
+            tree = ast.parse(expr, mode='eval')
+            result = self._safe_eval_node(tree.body, safe_env, safe_ops)
             return {"success": True, "result": result}
-        except Exception as e:
+        except (SyntaxError, ValueError, TypeError, ZeroDivisionError) as e:
             return {"success": False, "error": str(e)}
+        except Exception as e:
+            return {"success": False, "error": f"无法计算: {e}"}
+
+    @staticmethod
+    def _safe_eval_node(node, env: Dict, ops: Dict) -> Any:
+        """Recursively evaluate an AST node in a sandboxed environment."""
+        import ast as _ast
+        if isinstance(node, _ast.Constant):
+            return node.value
+        if isinstance(node, _ast.Name):
+            name = node.id
+            if name in env:
+                return env[name]
+            raise ValueError(f"Unknown name: {name}")
+        if isinstance(node, _ast.BinOp):
+            left = ActionExecutor._safe_eval_node(node.left, env, ops)
+            right = ActionExecutor._safe_eval_node(node.right, env, ops)
+            op_type = type(node.op)
+            if op_type in ops:
+                return ops[op_type](left, right)
+            raise ValueError(f"Unsupported operator: {op_type.__name__}")
+        if isinstance(node, _ast.UnaryOp):
+            operand = ActionExecutor._safe_eval_node(node.operand, env, ops)
+            op_type = type(node.op)
+            if op_type in ops:
+                return ops[op_type](operand)
+            raise ValueError(f"Unsupported unary: {op_type.__name__}")
+        if isinstance(node, _ast.Call):
+            func = ActionExecutor._safe_eval_node(node.func, env, ops)
+            args = [ActionExecutor._safe_eval_node(a, env, ops) for a in node.args]
+            return func(*args)
+        raise ValueError(f"Unsupported expression type: {type(node).__name__}")
 
     def _action_memory_query(self, params: Dict) -> Dict:
         return {"success": True, "result": "记忆查询需要 MemoryManager 注入"}
@@ -221,5 +286,5 @@ class ActionExecutor:
             return {"success": True, "result": f"验证通过: {path}"}
         return {"success": False, "error": f"文件不存在: {path}"}
 
-    def _action_placeholder(self, params: Dict) -> Dict:
-        return {"success": True, "result": "占位实现 - 待后续集成"}
+    def _action_not_implemented(self, params: Dict) -> Dict:
+        return {"success": False, "error": "动作尚未实现，不能标记为成功"}

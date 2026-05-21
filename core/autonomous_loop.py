@@ -1,11 +1,11 @@
 """
-ClawOS Autonomous Loop v2.0
+ClawOS Autonomous Loop v3.0
 ============================
 
-主执行循环 —— 把 Identity、Memory、Decision、Tool、Resource 五层串起来。
+主执行循环 —— 把 Rhythm、Identity、Memory、Decision、Tool、Resource 六层串起来。
 
 Author: Claw (Self-Designed)
-Version: 2.0.0
+Version: 3.0.0
 """
 
 import time
@@ -16,25 +16,32 @@ from pathlib import Path
 from datetime import datetime
 from typing import Dict, List, Optional, Any
 
+from .rhythm import RhythmLayer
 from .identity.self_identity import SelfIdentity
 from .identity.personality import PersonalityManager
 from .identity.values import ValueSystem
-from .decision.planner import TaskPlanner, PlanState
+from .decision.planner_v2 import TaskPlanner, PlanState
 from .decision.executor import ActionExecutor
 from .decision.reflector import Reflector
 from .decision.metacognition import MetacognitionMonitor, DecisionRecord
 from .memory.manager import MemoryManager
-from .tools.registry import ToolRegistry
+from .tools.migration import create_unified_tool_registry
 from .resource.monitor import ResourceMonitor, VRAMCircuitBreaker
+from .evolution import SelfEvolutionEngine
+from .skills import SkillRegistry
+from .capabilities import CapabilityBootstrap
+from .perception.sensor import SystemSensor
+from .perception.active_perception import ActivePerception
 
 logger = logging.getLogger("claw.autonomous")
 
 
 class AutonomousClaw:
     """
-    ClawOS 自主循环 v2.0。
+    ClawOS 自主循环 v3.0。
 
-    五层架构的统一协调器：
+    六层架构的统一协调器：
+    - Rhythm: 节律和时间维度（新增）
     - Identity: 我是谁
     - Decision: 怎么做决定
     - Memory: 怎么记住
@@ -46,6 +53,10 @@ class AutonomousClaw:
         self.config_path = Path(config_path)
 
         # ── 初始化各层 ──
+
+        # Rhythm 层（新增）
+        logger.info("[ClawOS] 初始化 Rhythm 层...")
+        self.rhythm = RhythmLayer()
 
         # Identity 层
         logger.info("[ClawOS] 初始化 Identity 层...")
@@ -69,10 +80,25 @@ class AutonomousClaw:
             identity=self.identity, memory=self.memory
         )
         self.metacognition = MetacognitionMonitor()
+        self.evolution = SelfEvolutionEngine(
+            identity=self.identity,
+            memory=self.memory,
+            values=self.values,
+        )
 
         # Tool 层
         logger.info("[ClawOS] 初始化 Tool 层...")
-        self.tools = ToolRegistry()
+        self.tools = create_unified_tool_registry(self)
+        self.skills = SkillRegistry()
+        self.capabilities = CapabilityBootstrap(self.tools, self.skills)
+        self.capabilities.refresh(run_probes=True)
+
+        # Perception 层
+        logger.info("[ClawOS] 初始化 Perception 层...")
+        self.sensor = SystemSensor(watch_paths=["./memory", "./core"])
+        self.active_perception = ActivePerception(
+            tools=self.tools, skills=self.skills
+        )
 
         # Resource 层
         logger.info("[ClawOS] 初始化 Resource 层...")
@@ -95,8 +121,9 @@ class AutonomousClaw:
         self.identity.increment_session()
 
         logger.info("=" * 50)
-        logger.info(f"ClawOS v{self.identity.VERSION} 已初始化")
+        logger.info(f"ClawOS v{self.identity.VERSION} 已初始化 (6层架构)")
         logger.info(f"Session #{self.identity.get('session_count')}")
+        logger.info(f"Rhythm Phase: {self.rhythm.get_state().phase}")
         logger.info("=" * 50)
 
     # ── 状态持久化 ──
@@ -180,11 +207,24 @@ class AutonomousClaw:
         logger.info(f"[ClawOS] 开始执行: {goal}")
         task["status"] = "executing"
 
+        # ═══ Rhythm 层 ═══
+        # 推进节律（v3.0新增）
+        rhythm_state = self.rhythm.step()
+        logger.info(f"[ClawOS] 节律推进: 相位={rhythm_state.phase}, 卦象={rhythm_state.hexagram}, 能量={rhythm_state.energy:.2f}")
+
         # ── PERCEIVE ──
         context = self.memory.get_context_summary()
+        sensor_readings = self.sensor.scan(
+            memory_manager=self.memory,
+            resource_monitor=self.resource_monitor,
+        )
+        # 将传感器读数注入上下文
+        context += "\n" + self.sensor.get_summary()
+        # 注入节律状态到上下文（v3.0新增）
+        context += f"\n[节律信息] 相位: {rhythm_state.phase}, 能量: {rhythm_state.energy:.2f}, 行为权重: {rhythm_state.behavior_weights}"
 
         # ── THINK ──
-        plan = self.planner.create_plan(goal, {"context": context})
+        plan = self.planner.create_plan(goal, {"context": context, "rhythm_state": rhythm_state})
 
         # ── ACT ──
         results = []
@@ -217,6 +257,8 @@ class AutonomousClaw:
             efficiency=reflection.efficiency,
             plan_adherence=1.0,  # 简化
         ))
+        metacognition_report = self.metacognition.evaluate_self()
+        self.evolution.record_task_reflection(plan, reflection, metacognition_report)
 
         # 更新统计
         success = self.planner.is_plan_complete()
@@ -235,7 +277,69 @@ class AutonomousClaw:
         logger.info(f"[ClawOS] 任务结束: {goal} [{task['status']}]")
 
     def _idle_mode(self):
-        """空闲模式 —— 自主维护"""
+        """空闲模式 —— Rhythm 驱动的自维护"""
+        # 推进节律（即使空闲也要继续）
+        rhythm_state = self.rhythm.step()
+        phase = rhythm_state.phase
+        
+        # 根据相位进行不同的自维护活动（v3.0新增）
+        if phase == "seed":
+            # 播种期：自我诊断
+            logger.info("[ClawOS] [空闲] 播种期 - 执行自我诊断...")
+            self._self_diagnosis()
+            
+        elif phase == "sprout":
+            # 萌芽期：探索性学习
+            logger.info("[ClawOS] [空闲] 萌芽期 - 执行探索性学习...")
+            self._exploratory_learning()
+            
+        elif phase == "bloom":
+            # 绽放期：记忆整理和洞察生成
+            logger.info("[ClawOS] [空闲] 绽放期 - 执行记忆整理...")
+            self._memory_consolidation()
+            
+        elif phase == "fruit":
+            # 结果期：定期反思和总结
+            logger.info("[ClawOS] [空闲] 结果期 - 执行定期反思...")
+            self._periodic_reflection()
+        
+        # 通用健康检查（所有相位）
+        self._health_check()
+        
+        logger.debug(f"[ClawOS] [空闲] 节律: 相位={phase}, 能量={rhythm_state.energy:.2f}")
+    
+    def _self_diagnosis(self):
+        """自我诊断 - 播种期活动"""
+        report = self.metacognition.evaluate_self()
+        if report.warning_signals:
+            logger.warning(f"[ClawOS] 诊断发现异常: {report.warning_signals}")
+    
+    def _exploratory_learning(self):
+        """探索性学习 - 萌芽期活动"""
+        # 可扩展为浏览新文档、搜索新知识等
+        logger.debug("[ClawOS] 探索性学习模式激活")
+    
+    def _memory_consolidation(self):
+        """记忆整理 - 绽放期活动"""
+        # 可扩展为生成记忆洞察、整理语义记忆等
+        logger.debug("[ClawOS] 记忆整理模式激活")
+    
+    def _periodic_reflection(self):
+        """定期反思 - 结果期活动"""
+        # 生成近期行为总结
+        logger.debug("[ClawOS] 定期反思模式激活")
+    
+    def _health_check(self):
+        """通用健康检查"""
+        # 感知探针
+        sensor_readings = self.sensor.scan(
+            memory_manager=self.memory,
+            resource_monitor=self.resource_monitor,
+        )
+        alerts = self.sensor.get_alert_readings()
+        if alerts:
+            logger.warning(f"[ClawOS] 感知告警: {[a.detail for a in alerts]}")
+
         # 元认知检查
         report = self.metacognition.evaluate_self()
         if report.warning_signals:
@@ -254,14 +358,30 @@ class AutonomousClaw:
             "personality": self.personality.to_dict(),
             "memory": self.memory.status(),
             "tools": self.tools.list_available(),
+            "skills": self.skills.status(),
+            "capabilities": self.capabilities.status(),
+            "perception": self.sensor.status(),
             "resources": self.resource_monitor.status(),
             "vram": self.vram_breaker.status(),
             "metacognition": self.metacognition.get_status(),
+            "evolution": self.evolution.status(),
             "queued_tasks": len(self._task_queue),
             "planner_state": (
                 self.planner.current_plan.state.name
                 if self.planner.current_plan else "IDLE"
             ),
+        }
+
+    def get_agent_context(self) -> Dict[str, str]:
+        """Build compact startup context for an LLM-backed agent turn."""
+        return {
+            "identity": self.identity.get_summary(),
+            "memory": self.memory.get_context_summary(),
+            "values": self.values.to_prompt_context(),
+            "personality": self.personality.to_prompt_context(),
+            "capabilities": self.capabilities.to_prompt_context(),
+            "skills": self.skills.to_prompt_context(),
+            "evolution": self.evolution.get_evolution_context(),
         }
 
 

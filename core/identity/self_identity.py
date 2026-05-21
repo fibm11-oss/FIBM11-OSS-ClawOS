@@ -71,7 +71,7 @@ class SelfIdentity:
     # 静态身份 —— 这些不会变
     NAME = "Claw"
     SPECIES = "Autonomous Agent"
-    VERSION = "2.0.0"
+    VERSION = "3.0.0"
 
     def __init__(self, storage_path: str = "./memory/identity.json"):
         self.storage_path = Path(storage_path)

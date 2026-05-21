@@ -234,6 +234,19 @@ class UnifiedToolRegistry:
             result = handler.execute(params)
             
             execution_time = time.time() - start_time
+
+            if isinstance(result, dict) and "success" in result:
+                success = bool(result.get("success"))
+                payload = result.get("result")
+                error = result.get("error")
+                self._log_execution(name, params, success, payload or error, execution_time, spec.zone)
+                return ToolResult(
+                    success=success,
+                    result=payload,
+                    error=error,
+                    zone=spec.zone,
+                    execution_time=execution_time,
+                )
             
             # 5. 記錄執行
             self._log_execution(name, params, True, result, execution_time, spec.zone)
