@@ -17,7 +17,7 @@ import concurrent.futures
 from typing import Dict, Any, Optional, List
 from dataclasses import dataclass
 
-from .planner import ExecutionPlan, TaskNode
+from .planner_v2 import ExecutionPlan, TaskNode
 
 logger = logging.getLogger("claw.decision.executor")
 

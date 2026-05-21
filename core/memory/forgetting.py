@@ -20,18 +20,23 @@ logger = logging.getLogger("claw.memory.forgetting")
 
 class ForgettingProtocol:
     """
-    遗忘协议。
+    遗忘协议 v3.0。
 
     主动管理记忆生命周期：
     - L1: 7 天后清理低重要性记录，高重要性提炼到 L2
     - L2: 30 天未被检索的孤立条目清理
     - L3: 保持在合理大小（100 条以内）
+
+    v3.0 新增：遗忘→ReplayBuffer 闭环
+    - 低重要性 (<0.6) 的 L1 记录先写入 ReplayBuffer 再删除
+    - 被遗忘的经验变成训练信号
     """
 
-    def __init__(self, l1, l2, l3):
+    def __init__(self, l1, l2, l3, replay_buffer=None):
         self.l1 = l1
         self.l2 = l2
         self.l3 = l3
+        self.replay_buffer = replay_buffer  # v3.0：可选 ReplayBuffer 注入
 
     def cleanup(self, criteria: Optional[Dict] = None) -> int:
         """执行清理（返回删除的记录数）"""
@@ -163,6 +168,25 @@ class ForgettingProtocol:
                         kept_records.append(record_data)
                     else:
                         # 低重要性 → 遗忘
+                        # v3.0：先写入 ReplayBuffer 作为训练信号
+                        if self.replay_buffer:
+                            try:
+                                rep_content = record_data.get("content", "")
+                                self.replay_buffer.add(
+                                    observation={"context": rep_content[:200], "importance": importance},
+                                    action={"type": "memorized", "action": record_data.get("event_type", "note")},
+                                    reward=importance * 0.5,  # 低重要性=低奖励
+                                    next_observation={"forgotten": True},
+                                    done=True,
+                                    episode_id=record_data.get("id", "unknown"),
+                                    memory_id=record_data.get("id", "unknown"),
+                                    skill_tag=record_data.get("skill_tag", "memory"),
+                                    importance=importance,
+                                    learning_value=max(0.1, 1.0 - importance),  # 低重要性=高学习价值
+                                )
+                                logger.debug(f"[Forget] → ReplayBuffer: {record_data.get('id', '?')}")
+                            except Exception as ex:
+                                logger.debug(f"[Forget] ReplayBuffer write skipped: {ex}")
                         expired_records += 1
 
                 if kept_records:

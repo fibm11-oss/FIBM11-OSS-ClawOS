@@ -307,7 +307,7 @@ class TaskPlanner:
         plan.dag = TaskDAG()
 
         # 提取節律狀態（v3.0 新增）
-        rhythm_state = context.pop("rhythm_state", None) if context else None
+        rhythm_state = context.get("rhythm_state", None) if context else None
         
         # 根據相位調整規劃策略（v3.0 新增）
         if rhythm_state:
